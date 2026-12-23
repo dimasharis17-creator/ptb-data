@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang=id><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>OrderFlow v10</title>
+<!DOCTYPE html><html lang=id><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>OrderFlow v11</title><meta name=theme-color content=#0a0d13><link rel=manifest href=manifest.json><link rel=icon href=icon-192.png><link rel=apple-touch-icon href=icon-192.png><meta name=mobile-web-app-capable content=yes><meta name=apple-mobile-web-app-capable content=yes><meta name=apple-mobile-web-app-status-bar-style content=black-translucent><meta name=apple-mobile-web-app-title content=OrderFlow>
 <style>*{box-sizing:border-box}body{margin:0;background:#0a0d13;color:#e5eaf1;font-family:system-ui;padding-bottom:64px}
 .top{position:sticky;top:0;background:#0d1119;z-index:5;padding:8px;border-bottom:1px solid #1c2534}
 .row{display:flex;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:none}.row::-webkit-scrollbar{display:none}
@@ -15,11 +15,11 @@ button.on{background:#2563eb}.up{color:#22c55e}.dn{color:#f43f5e}#price{font-siz
 .card h3{margin:0 0 8px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:7px 3px;border-bottom:1px solid #1c2534;text-align:right}td:first-child,th:first-child{text-align:left}
 small{color:#94a3b8}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.grid2 label{font-size:12px;color:#94a3b8}.grid2 input{width:100%;margin-top:4px}
 #banner{display:none;background:#7c2d12;color:#fff;padding:10px;font-weight:700}.del{padding:3px 8px}.fav{color:#facc15}
-label.chk{display:block;padding:7px 0}</style></head><body>
+label.chk{display:block;padding:7px 0}.tfwrap{max-height:520px;overflow:auto}.tfwrap table{font-size:12px;white-space:nowrap}.tfwrap th{position:sticky;top:0;background:#111827;z-index:1}.bigvol{background:rgba(250,204,21,.13)} .bigvol td:first-child{border-left:3px solid #facc15}</style></head><body>
 <div id=banner></div>
 <div class=top>
 <div class=row><select id=sym></select><button id=star>☆</button><input id=q placeholder=Cari style='width:70px;text-transform:uppercase'><span id=price>-</span><span id=chg></span><span id=badge>memuat</span></div>
-<div class=row style='margin-top:6px'><span id=tf style='display:flex;gap:6px'></span><button id=mode>Footprint</button><button id=fs>⛶</button><button id=rf>⟳</button><b style='color:#facc15'>v10</b></div>
+<div class=row style='margin-top:6px'><span id=tf style='display:flex;gap:6px'></span><button id=mode>Footprint</button><button id=fs>⛶</button><button id=rf>⟳</button><b style='color:#facc15'>v11</b><button id=install style='display:none;background:#14532d'>⬇ Install App</button></div>
 <div class=row style='margin-top:6px'><span id=tools style='display:flex;gap:6px'><button data-t=cursor class=on>↖</button><button data-t=trend>╱</button><button data-t=hline>─</button><button data-t=rect>▭</button><button data-t=text>T</button><button data-t=erase>🗑</button></span><label><small><input type=checkbox id=iSR checked>S/R</small></label><label><small><input type=checkbox id=iVP checked>VP</small></label><label><small><input type=checkbox id=iVW checked>VWAP</small></label><label><small><input type=checkbox id=iEMA checked>EMA9</small></label><label><small><input type=checkbox id=iMA checked>MA5</small></label><label><small><input type=checkbox id=iBB>BB</small></label></div></div>
 <div id=wrap><canvas id=cv></canvas><canvas id=cvd></canvas><div id=zoom><button id=zi>+</button><button id=zo>−</button><button id=zr>⟲</button></div></div>
 <div class=strip id=strip></div>
@@ -152,12 +152,15 @@ function draw(){if(!candles.length||!metrics)return;let end=candles.length-off,s
  let mn=Math.min(...vals,0),mx2=Math.max(...vals,0);g.strokeStyle="#a78bfa";g.beginPath();cur="";
  vals.forEach((v,i)=>{let px=x0+i*cw+cw/2,py=H2-(v-mn)/((mx2-mn)||1)*(H2-14)-7;if(day(cs[i].t)!=cur){cur=day(cs[i].t);g.moveTo(px,py)}else g.lineTo(px,py)});g.stroke();
  g.fillStyle="#94a3b8";g.fillText("CVD "+fmt(cum/100)+" lot",6,12)}
-function panel(){let td=metrics.td,top=bubbles.filter(b=>day(b.c.t)==day(td[td.length-1].t)).sort((a,b)=>b.c.v-a.c.v).slice(0,12);
+function panel(){let td=metrics.td.slice().sort((a,b)=>a.t-b.t);
+ let vols=td.map(c=>c.v).sort((a,b)=>a-b),th=vols[Math.floor(vols.length*.88)]||Infinity,cum=0;
+ let rows=td.map(c=>{let d=delta(c);cum+=d;let big=c.v>=th&&c.v>0;
+  return "<tr class="+(big?"bigvol":"")+"><td>"+new Date(c.t).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Jakarta"})+(big?" ⚡":"")+"</td><td>"+fmt(c.c)+"</td><td>"+fmt(c.v/100)+"</td><td>"+(c.v*c.c>=1e9?(c.v*c.c/1e9).toFixed(2)+"B":(c.v*c.c/1e6).toFixed(0)+"M")+"</td><td class="+(d>=0?"up":"dn")+">"+(d>=0?"Buy":"Sell")+"</td><td class="+(cum>=0?"up":"dn")+">"+fmt(cum/100)+"</td><td>—</td></tr>"}).join("");
  $("p1").innerHTML="<div class=card><h3>Support / Resistance otomatis</h3><table>"+
  levels.map(([n,p])=>"<tr><td>"+n+"</td><td><b>"+fmt(p)+"</b></td><td class="+((p-lastPrice)>=0?"up":"dn")+">"+((p-lastPrice)/lastPrice*100).toFixed(2)+"%</td></tr>").join("")+"</table>"+
  "<small>Jarak dari harga sekarang. Garisnya digambar di chart, bisa dimatiin lewat centang S/R.</small></div>"+
- "<div class=card><h3>Volume besar hari ini</h3><table><tr><th>Jam</th><th>Harga</th><th>Lot</th><th>Nilai</th><th>Arah</th></tr>"+
- top.map(b=>"<tr><td>"+new Date(b.c.t).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"})+"</td><td>"+fmt(b.c.c)+"</td><td>"+fmt(b.c.v/100)+"</td><td>"+(b.c.v*b.c.c/1e9).toFixed(2)+"B</td><td class="+(b.d>=0?"up":"dn")+">"+(b.d>=0?"Buy":"Sell")+"</td></tr>").join("")+"</table></div>"}
+ "<div class=card><h3>Trade Flow — "+sym+"</h3><small>Urut jam naik (WIB). ⚡ = volume besar. Arah & Cum.Delta estimasi dari candle. Broker — karena data publik delay tidak menyediakan kode broker.</small><div class=tfwrap><table><tr><th>Jam</th><th>Harga</th><th>Lot</th><th>Nilai</th><th>Arah</th><th>Cum.Delta</th><th>Broker</th></tr>"+
+ rows+"</table></div></div>"}
 async function rowOf(s){let d=await get(s),m=analyze(d);return{s,...m}}
 const tbl=(t,arr,del,note)=>"<div class=card><h3>"+t+"</h3>"+(note?"<div style='margin:-4px 0 8px'>"+note+"</div>":"")+"<table><tr><th>Kode</th><th>Harga</th><th>%</th><th>RVOL</th><th>Skor</th>"+(del?"<th></th>":"")+"</tr>"+
  arr.map(r=>"<tr><td onclick=pick('"+r.s+"')><b>"+r.s+"</b></td><td>"+fmt(r.price)+"</td><td class="+(r.chg>=0?"up":"dn")+">"+(r.chg>=0?"+":"")+r.chg.toFixed(2)+"%</td><td>"+(r.rvol?r.rvol.toFixed(2)+"x":"-")+"</td><td><b>"+r.score+"</b></td>"+
@@ -222,4 +225,9 @@ $("cv").addEventListener("pointermove",e=>{if(!pts.has(e.pointerId))return;pts.s
  else{let dx=e.clientX-lastX;if(Math.abs(dx)>24){off=Math.max(0,Math.min(candles.length-view,off+(dx>0?5:-5)));lastX=e.clientX;draw()}}});
 addEventListener("resize",draw);star();load();
 setInterval(()=>{let h=new Date().getHours();if(h>=9&&h<16){load();checkAlerts()}},60000);
+</script><script>
+if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}
+let deferredInstall=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;let b=document.getElementById('install');if(b)b.style.display=''});
+document.getElementById('install').onclick=async()=>{if(deferredInstall){deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;document.getElementById('install').style.display='none'}else alert('Di Chrome: menu titik tiga > Install app / Tambahkan ke Layar Utama')};
 </script></body></html>
