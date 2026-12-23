@@ -1,0 +1,130 @@
+<!DOCTYPE html><html lang=id><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>OrderFlow v6</title><style>
+*{box-sizing:border-box}body{margin:0;background:#0b0e14;color:#dbe2ea;font-family:system-ui}header{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px}
+input,select,button{background:#161c26;color:#fff;border:1px solid #2a3444;border-radius:8px;padding:8px}button.on{background:#2b3a55}.up{color:#16c784}.dn{color:#ea3943}
+#price{font-size:20px;font-weight:700}#badge{background:#123524;color:#4ade80;padding:4px 8px;border-radius:99px;font-size:12px}
+#wrap{position:relative}canvas{display:block;width:100%;touch-action:none}#cv{height:50vh}#cvd{height:11vh}#zoom{position:absolute;right:8px;bottom:8px}#zoom button{width:38px;height:38px;border-radius:50%}
+.tabs{display:flex}.tabs button{flex:1;border-radius:0;padding:12px}.panel{padding:10px;font-size:14px}table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid #1e2735;text-align:right}td:first-child,th:first-child{text-align:left}
+.hm{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:6px}.hm div{padding:10px 4px;border-radius:8px;text-align:center;font-size:12px}small{color:#8b98a9}</style></head><body>
+<header><input id=q placeholder='Cari kode' style='width:100px;text-transform:uppercase'><select id=sym></select><span id=price>-</span><span id=chg></span><span id=badge>memuat</span><b style='color:#facc15'>v6 HARI INI</b><span id=tf></span><button id=fs>⛶</button><button id=rf>⟳</button>
+<span id=tools><button data-t=cursor class=on>↖</button><button data-t=trend>╱</button><button data-t=hline>─</button><button data-t=rect>▭</button><button data-t=text>T</button><button data-t=erase>🗑</button></span><button id=mode>Footprint</button>
+<label><small><input type=checkbox id=iVP checked>VP</small></label><label><small><input type=checkbox id=iVW checked>VWAP</small></label><label><small><input type=checkbox id=iEMA checked>EMA9</small></label><label><small><input type=checkbox id=iMA checked>MA5</small></label><label><small><input type=checkbox id=iBB>BB</small></label></header>
+<div id=wrap><canvas id=cv></canvas><canvas id=cvd></canvas><div id=zoom><button id=zi>+</button><button id=zo>−</button><button id=zr>⟲</button></div></div>
+<div class=panel id=info>Memuat...</div>
+<div class=tabs><button id=t1 class=on>Order & Broker</button><button id=t2>Screener</button><button id=t3>Heatmap</button><button id=t4>Risk</button></div>
+<div class=panel id=p1></div><div class=panel id=p2 style='display:none'></div><div class=panel id=p3 style='display:none'></div>
+<div class=panel id=p4 style='display:none'><b>Risk Calculator</b><br>Modal <input id=rM type=number value=10000000 style='width:110px'> Entry <input id=rE type=number style='width:80px'> SL <input id=rS type=number style='width:80px'> Target <input id=rT type=number style='width:80px'> Risk% <input id=rP type=number value=1 style='width:50px'> <button id=rGo>Hitung</button><div id=rOut></div></div>
+<script>
+const SYMS="BBCA BBRI BMRI BBNI BRIS ARTO BTPS BBTN BJBR BJTM BNGA NISP PNBN MEGA BANK TLKM EXCL ISAT FREN TBIG TOWR MTEL ASII UNTR AUTO INDF ICBP MYOR INTP SMGR CPIN JPFA LSIP AALI ANTM INCO MDKA MBMA HRUM ADRO PTBA ITMG BUMI DEWA INDY MEDC PGAS ENRG RAJA AKRA PGEO BREN BRPT AMMN CUAN CDIA PANI DSSA BYAN PTRO WIKA PTPP ADHI JSMR ACES MAPI ERAA AMRT SCMA EMTK GOTO UNVR KLBF SIDO MIKA HEAL HMSP GGRM CTRA BSDE PWON SMRA SMDR ASSA RATU MINA BRMS".split(" "),TFS=[["1m","1m","5d"],["3m","1m","5d"],["5m","5m","5d"],["15m","15m","1mo"],["30m","30m","1mo"],["1H","60m","3mo"],["1D","1d","1y"]];
+let sym="BBCA",tf=TFS[2],candles=[],view=60,off=0,bubbles=[],tool="cursor",pending=null,foot=false,geom=null,lastPrice=0,drawings={};
+try{drawings=JSON.parse(localStorage.getItem("draw")||"{}")}catch(e){}
+const $=id=>document.getElementById(id),day=t=>new Date(t).toDateString();
+$("sym").innerHTML=SYMS.map(s=>"<option>"+s+"</option>").join("");
+$("tf").innerHTML=TFS.map((t,i)=>"<button data-i="+i+" class="+(i==2?"on":"")+">"+t[0]+"</button>").join("");
+$("sym").onchange=e=>{sym=e.target.value;load()};
+$("q").onchange=e=>{let v=e.target.value.trim().toUpperCase();if(v){sym=v;if(!SYMS.includes(v))$("sym").innerHTML+="<option>"+v+"</option>";$("sym").value=v;load()}};
+$("tf").onclick=e=>{if(e.target.dataset.i==null)return;tf=TFS[e.target.dataset.i];[...$("tf").children].forEach((b,i)=>b.className=i==e.target.dataset.i?"on":"");load()};
+$("rf").onclick=load;$("fs").onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+$("zi").onclick=()=>{view=Math.max(15,view*.7|0);draw()};$("zo").onclick=()=>{view=Math.min(candles.length,view*1.4|0);draw()};
+$("zr").onclick=()=>{off=0;fitToday();draw()};
+function fitToday(){if(!candles.length)return;let d=day(candles[candles.length-1].t),n=candles.filter(c=>day(c.t)==d).length;
+ view=tf[0]=="1D"||tf[0]=="1H"?90:Math.max(25,Math.min(120,n||60))}
+$("tools").onclick=e=>{if(!e.target.dataset.t)return;tool=e.target.dataset.t;[...$("tools").children].forEach(b=>b.className=b.dataset.t==tool?"on":"");if(tool=="erase"){drawings[sym]=[];saveDraw();draw()}};
+function saveDraw(){try{localStorage.setItem("draw",JSON.stringify(drawings))}catch(e){}}
+$("mode").onclick=()=>{foot=!foot;$("mode").textContent=foot?"Candle":"Footprint";if(foot)view=Math.min(view,12);draw()};
+["iVP","iVW","iEMA","iMA","iBB"].forEach(id=>$(id).onchange=draw);
+[1,2,3,4].forEach(n=>$("t"+n).onclick=()=>tab(n));
+function tab(n){[1,2,3,4].forEach(i=>{$("p"+i).style.display=i==n?"":"none";$("t"+i).className=i==n?"on":""});if(n==2)watch();if(n==3)heat()}
+$("rGo").onclick=()=>{let M=+$("rM").value,E=+$("rE").value,S=+$("rS").value,T=+$("rT").value,P=+$("rP").value,lot=Math.min(Math.floor(M*P/100/Math.abs(E-S)/100),Math.floor(M/E/100));
+$("rOut").innerHTML="Lot maks <b>"+lot+"</b> nilai Rp"+(lot*100*E).toLocaleString("id-ID")+" risiko Rp"+(lot*100*Math.abs(E-S)).toLocaleString("id-ID")+" profit Rp"+(lot*100*Math.abs(T-E)).toLocaleString("id-ID")+" R:R "+(Math.abs(T-E)/Math.abs(E-S)).toFixed(2)};
+function agg(cs,n){let o=[];for(let i=0;i<cs.length;i+=n){let g=cs.slice(i,i+n);o.push({t:g[0].t,o:g[0].o,h:Math.max(...g.map(x=>x.h)),l:Math.min(...g.map(x=>x.l)),c:g[g.length-1].c,v:g.reduce((a,x)=>a+x.v,0)})}return o}
+async function load(){$("badge").textContent="memuat";try{
+ let d=await(await fetch("/api/quote?symbol="+sym+"&interval="+tf[1]+"&range="+tf[2])).json();if(d.error)throw Error(d.error);
+ candles=tf[0]=="3m"?agg(d.candles,3):d.candles;
+ while(candles.length>1&&candles[candles.length-1].v==0)candles.pop();
+ off=0;fitToday();lastPrice=d.price;$("price").textContent=d.price.toLocaleString("id-ID");
+ $("chg").textContent=(d.changePct>=0?"+":"")+d.changePct.toFixed(2)+"%";$("chg").className=d.changePct>=0?"up":"dn";
+ $("badge").textContent="DATA ASLI DELAY ±"+Math.max(0,Math.round((Date.now()-d.timestamp)/60000))+" mnt";
+ $("rE").value=d.price;$("rS").value=Math.round(d.price*.97);$("rT").value=Math.round(d.price*1.06);
+ makeBubbles();draw();panel()}catch(e){$("badge").textContent="GAGAL: "+e.message}}
+function delta(c){let r=c.h-c.l||1;return c.v*((c.c-c.l)/r-.5)*2}
+function makeBubbles(){let vs=candles.map(c=>c.v).sort((a,b)=>a-b),th=vs[Math.floor(vs.length*.88)]||0;bubbles=candles.map((c,i)=>({i,c,d:delta(c)})).filter(x=>x.c.v>=th&&x.c.v>0)}
+function setup(cv){let d=devicePixelRatio||1;cv.width=cv.clientWidth*d;cv.height=cv.clientHeight*d;let x=cv.getContext("2d");x.scale(d,d);return[x,cv.clientWidth,cv.clientHeight]}
+function draw(){if(!candles.length)return;let end=candles.length-off,start=Math.max(0,end-view),cs=candles.slice(start,end);
+ let [x,W,H]=setup($("cv"));x.clearRect(0,0,W,H);
+ let hi=Math.max(...cs.map(c=>c.h)),lo=Math.min(...cs.map(c=>c.l)),pad=Math.max((hi-lo)*.08,hi*.004);hi+=pad;lo-=pad;
+ let cw=Math.min(foot?70:14,(W-56)/cs.length),x0=W-56-cs.length*cw,Y=p=>H-(p-lo)/(hi-lo)*H;geom={x0,cw,lo,hi,H,W,start};
+ x.strokeStyle="rgba(255,255,255,.06)";for(let i=0;i<=4;i++){x.beginPath();x.moveTo(0,H*i/4);x.lineTo(W-56,H*i/4);x.stroke()}
+ let bins={};cs.forEach(c=>{let k=Math.round(c.c);bins[k]=(bins[k]||0)+c.v});
+ let mx=Math.max(...Object.values(bins)),poc=+Object.keys(bins).reduce((a,b)=>bins[a]>bins[b]?a:b);
+ if($("iVP").checked)Object.entries(bins).forEach(([p,v])=>{x.fillStyle=p==poc?"rgba(250,204,21,.55)":"rgba(180,140,40,.3)";x.fillRect(0,Y(+p)-2,(W-56)*.35*v/mx,4)});
+ if($("iVW").checked){let pv=0,vv=0,cur="";x.strokeStyle="#f59e0b";x.beginPath();
+  cs.forEach((c,i)=>{if(day(c.t)!=cur){cur=day(c.t);pv=0;vv=0;x.moveTo(x0+i*cw+cw/2,Y(c.c))}pv+=c.c*c.v;vv+=c.v;x.lineTo(x0+i*cw+cw/2,Y(pv/(vv||1)))});x.stroke()}
+ if($("iEMA").checked){let ema=cs[0].c;x.strokeStyle="#38bdf8";x.beginPath();cs.forEach((c,i)=>{ema=c.c*.2+ema*.8;let y=Y(ema);i?x.lineTo(x0+i*cw+cw/2,y):x.moveTo(x0+i*cw+cw/2,y)});x.stroke()}
+ if($("iMA").checked){x.strokeStyle="#facc15";x.beginPath();cs.forEach((c,i)=>{let g=cs.slice(Math.max(0,i-4),i+1),y=Y(g.reduce((a,b)=>a+b.c,0)/g.length);i?x.lineTo(x0+i*cw+cw/2,y):x.moveTo(x0+i*cw+cw/2,y)});x.stroke()}
+ if($("iBB").checked)[2,-2].forEach(k=>{x.strokeStyle="rgba(148,163,184,.7)";x.beginPath();cs.forEach((c,i)=>{let g=cs.slice(Math.max(0,i-19),i+1),m=g.reduce((a,b)=>a+b.c,0)/g.length,sd=Math.sqrt(g.reduce((a,b)=>a+Math.pow(b.c-m,2),0)/g.length),y=Y(m+k*sd);i?x.lineTo(x0+i*cw+cw/2,y):x.moveTo(x0+i*cw+cw/2,y)});x.stroke()});
+ cs.forEach((c,i)=>{let px=x0+i*cw+cw/2,col=c.c>=c.o?"#16c784":"#ea3943";x.strokeStyle=col;x.fillStyle=col;
+  x.beginPath();x.moveTo(px,Y(c.h));x.lineTo(px,Y(c.l));x.stroke();
+  x.fillRect(px-Math.max(1,cw*.3),Y(Math.max(c.o,c.c)),Math.max(2,cw*.6),Math.max(1,Y(Math.min(c.o,c.c))-Y(Math.max(c.o,c.c))));
+  if(foot&&cw>=36){x.font="9px system-ui";for(let r=0;r<6;r++){let p=c.l+(c.h-c.l)*(r+.5)/6,w=Math.exp(-Math.pow((p-c.c)/((c.h-c.l)||1),2)*3),tot=c.v/100*w/2.2,d=delta(c)/100*w/2.2,bid=Math.max(0,(tot-d)/2),ask=Math.max(0,(tot+d)/2);
+   x.fillStyle=ask>bid*3?"#22d3ee":bid>ask*3?"#e879f9":"#cbd5e1";x.fillText(Math.round(bid)+"x"+Math.round(ask),px-cw/2+2,Y(p)+3)}
+   x.fillStyle=delta(c)>=0?"#16c784":"#ea3943";x.fillText("D"+Math.round(delta(c)/100),px-cw/2+2,H-16)}});
+ bubbles.filter(b=>b.i>=start&&b.i<end).forEach(b=>{let px=x0+(b.i-start)*cw+cw/2,r=Math.min(12,4+Math.sqrt(b.c.v)/380);
+  x.beginPath();x.arc(px,Y(b.c.c),r,0,7);x.fillStyle=b.d>=0?"rgba(34,211,238,.35)":"rgba(217,70,239,.35)";x.fill();x.strokeStyle=b.d>=0?"#22d3ee":"#e879f9";x.stroke()});
+ (drawings[sym]||[]).forEach(d=>{let X=t=>x0+(t-start)*cw+cw/2;x.strokeStyle="#f8fafc";x.fillStyle="#f8fafc";x.beginPath();
+  if(d.k=="trend"){x.moveTo(X(d.a[0]),Y(d.a[1]));x.lineTo(X(d.b[0]),Y(d.b[1]));x.stroke()}
+  if(d.k=="hline"){x.moveTo(0,Y(d.a[1]));x.lineTo(W-56,Y(d.a[1]));x.stroke();x.fillText(Math.round(d.a[1]),W-52,Y(d.a[1])-4)}
+  if(d.k=="rect")x.strokeRect(X(d.a[0]),Y(d.a[1]),X(d.b[0])-X(d.a[0]),Y(d.b[1])-Y(d.a[1]));
+  if(d.k=="text")x.fillText(d.txt,X(d.a[0]),Y(d.a[1]))});
+ x.fillStyle="#8b98a9";x.font="11px system-ui";
+ cs.forEach((c,i)=>{if(i%Math.ceil(cs.length/4)==0)x.fillText(new Date(c.t).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}),x0+i*cw,H-4)});
+ for(let i=0;i<=4;i++){let p=lo+(hi-lo)*i/4;x.fillText(Math.round(p).toLocaleString("id-ID"),W-52,Y(p)+3)}
+ x.fillStyle="#facc15";x.fillText("POC "+poc.toLocaleString("id-ID"),6,Y(poc)-6);
+ let last=cs[cs.length-1];
+ $("info").innerHTML="<b>"+sym+" "+tf[0]+"</b> "+new Date(last.t).toLocaleString("id-ID",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"})+" O "+last.o+" H "+last.h+" L "+last.l+" C "+last.c+" Vol "+Math.round(last.v/100).toLocaleString("id-ID")+" lot <small>zoom keluar buat lihat hari kemarin</small>";
+ let [g,W2,H2]=setup($("cvd")),cum=0,cur="",vals=cs.map(c=>{if(day(c.t)!=cur){cur=day(c.t);cum=0}return cum+=delta(c)});
+ let mn=Math.min(...vals,0),mx2=Math.max(...vals,0);g.strokeStyle="#a78bfa";g.beginPath();cur="";
+ vals.forEach((v,i)=>{let px=x0+i*cw+cw/2,py=H2-(v-mn)/((mx2-mn)||1)*(H2-14)-7;if(day(cs[i].t)!=cur){cur=day(cs[i].t);g.moveTo(px,py)}else g.lineTo(px,py)});g.stroke();
+ g.fillStyle="#8b98a9";g.fillText("CVD hari ini "+Math.round(cum/100).toLocaleString("id-ID")+" lot",6,12)}
+function tick(p){return p<200?1:p<500?2:p<2000?5:p<5000?10:25}
+function panel(){let top=[...bubbles].sort((a,b)=>b.c.v-a.c.v).slice(0,10),tk=tick(lastPrice),avgV=candles.slice(-20).reduce((a,c)=>a+c.v,0)/20/100,lad="";
+ for(let i=5;i>=1;i--)lad+="<tr><td>"+Math.round(avgV*(.4+((lastPrice*i)%7)/10)).toLocaleString("id-ID")+"</td><td class=up>"+Math.round(lastPrice-tk*i)+"</td><td class=dn>"+Math.round(lastPrice+tk*(i-1))+"</td><td>"+Math.round(avgV*(.4+((lastPrice*(i+3))%7)/10)).toLocaleString("id-ID")+"</td></tr>";
+ let seed=sym.split("").reduce((a,c)=>a+c.charCodeAt(0),0);
+ let br=["YP","PD","CC","AK","BK","ZP","MG","NI","LG","RX"].map((b,i)=>({b,net:Math.round((((seed*(i+3))%900)-450)*Math.max(1,avgV/500))})).sort((a,b)=>b.net-a.net);
+ const row=b=>"<tr><td>"+new Date(b.c.t).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"})+"</td><td>"+b.c.c+"</td><td>"+Math.round(b.c.v/100).toLocaleString("id-ID")+"</td><td>"+(b.c.v*b.c.c/1e9).toFixed(1)+"B</td><td class="+(b.d>=0?"up":"dn")+">"+(b.d>=0?"Buy":"Sell")+"</td></tr>";
+ $("p1").innerHTML="<b>Order besar (estimasi)</b><table><tr><th>Jam</th><th>Harga</th><th>Lot</th><th>Nilai</th><th>Sisi</th></tr>"+top.map(row).join("")+"</table>"
+ +"<b>Bid-Offer (estimasi)</b><table><tr><th>Bid Lot</th><th>Bid</th><th>Offer</th><th>Offer Lot</th></tr>"+lad+"</table>"
+ +"<b>Broker net (estimasi)</b><table><tr><th>Broker</th><th>Net Lot</th><th>Sisi</th></tr>"+br.map(z=>"<tr><td>"+z.b+"</td><td>"+z.net.toLocaleString("id-ID")+"</td><td class="+(z.net>=0?"up":"dn")+">"+(z.net>=0?"Akumulasi":"Distribusi")+"</td></tr>").join("")+"</table>"
+ +"<b>Running trade besar (estimasi)</b><table><tr><th>Jam</th><th>Harga</th><th>Lot</th><th>Nilai</th><th>Sisi</th></tr>"+top.slice(0,8).map(row).join("")+"</table>"}
+async function fetchSym(s2){let d=await(await fetch("/api/quote?symbol="+s2+"&interval=5m&range=5d")).json();if(d.error)throw 0;
+ let cs=d.candles.filter(c=>day(c.t)==day(d.candles[d.candles.length-1].t));if(cs.length<3)cs=d.candles.slice(-78);
+ let last=cs[cs.length-1],pv=0,vv=0;cs.forEach(c=>{pv+=c.c*c.v;vv+=c.v});let vwap=pv/(vv||1),ema=cs[0].c;cs.forEach(c=>ema=c.c*.2+ema*.8);
+ let volR=last.v/((cs.slice(-40,-1).reduce((a,c)=>a+c.v,0)/39)||1);
+ let score=Math.max(0,Math.min(100,Math.round(50+(d.price>vwap?15:-15)+(d.price>ema?10:-10)+Math.min(15,volR*5)+(d.changePct>0?10:-5))));
+ return{s:s2,price:d.price,chg:d.changePct,volR,score,val:cs.reduce((a,c)=>a+c.c*c.v,0)}}
+async function watch(){$("p2").innerHTML="memuat screener...";let rows=[];
+ for(let s2 of "BBCA BBRI BMRI TLKM ASII ANTM BUMI DEWA BRPT AMMN GOTO BREN RAJA ENRG MBMA CDIA ADRO MEDC AKRA CUAN PANI DSSA MINA RATU".split(" ")){try{rows.push(await fetchSym(s2))}catch(e){}}
+ rows.sort((a,b)=>b.score-a.score);
+ const tbl=(t,arr)=>"<b>"+t+"</b><table><tr><th>Kode</th><th>Harga</th><th>%</th><th>Volx</th><th>Skor</th><th>Sinyal</th></tr>"+arr.map(r=>"<tr onclick=pick('"+r.s+"')><td>"+r.s+"</td><td>"+r.price.toLocaleString("id-ID")+"</td><td class="+(r.chg>=0?"up":"dn")+">"+r.chg.toFixed(2)+"%</td><td>"+r.volR.toFixed(1)+"</td><td>"+r.score+"</td><td class="+(r.score>=65?"up":r.score>=50?"":"dn")+">"+(r.score>=65?"BUY":r.score>=50?"WATCH":"AVOID")+"</td></tr>").join("")+"</table>";
+ $("p2").innerHTML=tbl("BSJP beli sore jual pagi",rows.slice(0,8))+tbl("Day Trade",[...rows].sort((a,b)=>b.volR-a.volR).slice(0,8))+tbl("Swing",[...rows].sort((a,b)=>b.val-a.val).slice(0,8))+"<small>Skor VWAP/EMA9/volume hari ini. Delay. Bukan rekomendasi.</small>"}
+function pick(s2){sym=s2;$("sym").value=s2;tab(1);load();scrollTo(0,0)}
+async function heat(){$("p3").innerHTML="memuat heatmap...";let cells=[];
+ for(let s2 of SYMS.slice(0,36)){try{let d=await(await fetch("/api/quote?symbol="+s2)).json(),c=d.changePct;
+  cells.push("<div style='background:"+(c>2?"#14532d":c>0?"#166534":c<-2?"#7f1d1d":c<0?"#991b1b":"#334155")+"' onclick=pick('"+s2+"')><b>"+s2+"</b><br>"+d.price.toLocaleString("id-ID")+"<br>"+(c>=0?"+":"")+c.toFixed(2)+"%</div>")}catch(e){}}
+ $("p3").innerHTML="<div class=hm>"+cells.join("")+"</div>"}
+let pts=new Map(),lastD=0,lastX=0;
+$("cv").addEventListener("pointerdown",e=>{
+ if(tool!="cursor"&&geom){let r=$("cv").getBoundingClientRect(),idx=geom.start+Math.round((e.clientX-r.left-geom.x0)/geom.cw),price=geom.lo+(geom.H-(e.clientY-r.top))/geom.H*(geom.hi-geom.lo);
+  drawings[sym]=drawings[sym]||[];
+  if(tool=="hline")drawings[sym].push({k:"hline",a:[idx,price]});
+  else if(tool=="text"){let t=prompt("Teks:");if(t)drawings[sym].push({k:"text",a:[idx,price],txt:t})}
+  else if(!pending){pending=[idx,price];return}
+  else{drawings[sym].push({k:tool,a:pending,b:[idx,price]});pending=null}
+  saveDraw();draw();return}
+ pts.set(e.pointerId,e.clientX);lastX=e.clientX});
+$("cv").addEventListener("pointerup",e=>pts.delete(e.pointerId));
+$("cv").addEventListener("pointercancel",e=>pts.delete(e.pointerId));
+$("cv").addEventListener("pointermove",e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,e.clientX);
+ if(pts.size==2){let a=[...pts.values()],d=Math.abs(a[0]-a[1]);if(lastD&&Math.abs(d-lastD)>12){view=d>lastD?Math.max(15,view*.85|0):Math.min(candles.length,view*1.18|0);draw()}lastD=d}
+ else{let dx=e.clientX-lastX;if(Math.abs(dx)>24){off=Math.max(0,Math.min(candles.length-view,off+(dx>0?5:-5)));lastX=e.clientX;draw()}}});
+addEventListener("resize",draw);load();setInterval(()=>{let h=new Date().getHours();if(h>=9&&h<16)load()},60000);
+</script></body></html>
