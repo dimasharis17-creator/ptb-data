@@ -15,7 +15,8 @@ button.on{background:#2563eb}.up{color:#22c55e}.dn{color:#f43f5e}#price{font-siz
 .card h3{margin:0 0 8px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:7px 3px;border-bottom:1px solid #1c2534;text-align:right}td:first-child,th:first-child{text-align:left}
 small{color:#94a3b8}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.grid2 label{font-size:12px;color:#94a3b8}.grid2 input{width:100%;margin-top:4px}
 #banner{display:none;background:#7c2d12;color:#fff;padding:10px;font-weight:700}.del{padding:3px 8px}.fav{color:#facc15}
-label.chk{display:block;padding:7px 0}.tfwrap{max-height:520px;overflow:auto}.tfwrap table{font-size:12px;white-space:nowrap}.tfwrap th{position:sticky;top:0;background:#111827;z-index:1}.bigvol{background:rgba(250,204,21,.13)} .bigvol td:first-child{border-left:3px solid #facc15}</style></head><body>
+label.chk{display:block;padding:7px 0}.tfwrap{max-height:520px;overflow:auto}.tfwrap table{font-size:12px;white-space:nowrap}.tfwrap th{position:sticky;top:0;background:#111827;z-index:1}.bigvol{background:rgba(250,204,21,.13)} .bigvol td:first-child{border-left:3px solid #facc15}
+.rv-lo{color:#94a3b8}.symcell{white-space:nowrap}.symk{cursor:pointer}.sbtn{background:transparent;border:0;border-radius:0;padding:0 5px 0 0;font-size:15px;line-height:1;color:#64748b;cursor:pointer;vertical-align:middle}.sbtn.fav{color:#facc15}.sort-th{cursor:pointer;user-select:none;font-size:11px;line-height:1.15;white-space:nowrap}.sort-th.on{color:#60a5fa}</style></head><body>
 <div id=banner></div>
 <div class=top>
 <div class=row><select id=sym></select><button id=star>☆</button><input id=q placeholder=Cari style='width:70px;text-transform:uppercase'><span id=price>-</span><span id=chg></span><span id=badge>memuat</span></div>
@@ -71,7 +72,8 @@ function analyze(d){let cs=d.candles.slice();while(cs.length>1&&cs[cs.length-1].
 $("sym").innerHTML=SYMS.map(s=>"<option>"+s+"</option>").join("");
 $("tf").innerHTML=TFS.map((t,i)=>"<button data-i="+i+" class="+(i==2?"on":"")+">"+t[0]+"</button>").join("");
 function star(){$("star").textContent=favs.includes(sym)?"★":"☆";$("star").className=favs.includes(sym)?"fav":""}
-$("star").onclick=()=>{favs=favs.includes(sym)?favs.filter(s=>s!=sym):[...favs,sym];save("favs",favs);star();renderFav()};
+function syncStars(s){let on=favs.includes(s);document.querySelectorAll('.sbtn[data-s="'+s+'"]').forEach(b=>{b.textContent=on?"★":"☆";b.classList.toggle("fav",on);b.setAttribute("aria-pressed",on?"true":"false")})}
+$("star").onclick=()=>{favs=favs.includes(sym)?favs.filter(s=>s!=sym):[...favs,sym];save("favs",favs);star();syncStars(sym);if($("p2").style.display!="none")renderFav(true)};
 $("sym").onchange=e=>{sym=e.target.value;star();load()};
 $("q").onchange=e=>{let v=e.target.value.trim().toUpperCase();if(v)pick(v)};
 $("tf").onclick=e=>{if(e.target.dataset.i==null)return;tf=TFS[e.target.dataset.i];[...$("tf").children].forEach((b,i)=>b.className=i==e.target.dataset.i?"on":"");load()};
@@ -224,22 +226,44 @@ function panel(){let td=(flowTd.length?flowTd:metrics.td).slice().sort((a,b)=>a.
  "<div class=card><h3>Trade Flow — "+sym+"</h3><small>Urut jam naik (WIB). ⚡ = volume besar. Arah & Cum.Delta estimasi dari candle. Broker — karena data publik delay tidak menyediakan kode broker.</small><div class=tfwrap><table><tr><th>Jam</th><th>Harga</th><th>Lot</th><th>Nilai</th><th>Arah</th><th>Cum.Delta</th><th>Broker</th></tr>"+
  rows+"</table></div></div>"}
 async function rowOf(s){let d=await get(s),m=analyze(d);return{s,...m}}
-const tbl=(t,arr,del,note)=>"<div class=card><h3>"+t+"</h3>"+(note?"<div style='margin:-4px 0 8px'>"+note+"</div>":"")+"<table><tr><th>Kode</th><th>Harga</th><th>%</th><th>RVOL</th><th>Skor</th>"+(del?"<th></th>":"")+"</tr>"+
- arr.map(r=>"<tr><td onclick=pick('"+r.s+"')><b>"+r.s+"</b></td><td>"+fmt(r.price)+"</td><td class="+(r.chg>=0?"up":"dn")+">"+(r.chg>=0?"+":"")+r.chg.toFixed(2)+"%</td><td>"+(r.rvol?r.rvol.toFixed(2)+"x":"-")+"</td><td><b>"+r.score+"</b></td>"+
+let favRows=[],scrRows=[],favSort="score",scrSorts={bsjp:"score",day:"rvol",swing:"val"},scrMeta=null;
+const rvCell=v=>v==null||!isFinite(v)?"<td class=rv-lo>-</td>":"<td class="+(v>=2?"up":v<1?"rv-lo":"")+">"+v.toFixed(2)+"x</td>";
+const byRvol=(a,b)=>{let av=a.rvol!=null&&isFinite(a.rvol)?a.rvol:-Infinity,bv=b.rvol!=null&&isFinite(b.rvol)?b.rvol:-Infinity;return bv-av||(b.score-a.score)};
+const starBtn=s=>{let on=favs.includes(s);return "<button type=button class='sbtn"+(on?" fav":"")+"' data-s='"+s+"' aria-label='Favorit "+s+"' aria-pressed='"+(on?"true":"false")+"' onclick=\"togFav('"+s+"',event)\">"+(on?"★":"☆")+"</button>"};
+const symCell=s=>"<td class=symcell>"+starBtn(s)+"<b class=symk onclick=\"pick('"+s+"')\">"+s+"</b></td>";
+const rvTh=(active,fn)=>"<th class='sort-th"+(active?" on":"")+"' onclick=\""+fn+"\" title='Urutkan Vol vs Kemarin terbesar'>Vol vs<br>Kemarin "+(active?"▼":"↕")+"</th>";
+const tbl=(t,arr,del,note)=>"<div class=card><h3>"+t+"</h3>"+(note?"<div style='margin:-4px 0 8px'>"+note+"</div>":"")+"<table><tr><th>Kode</th><th>Harga</th><th>%</th>"+rvTh(favSort=="rvol","toggleFavSort()")+"<th>Skor</th>"+(del?"<th></th>":"")+"</tr>"+
+ arr.map(r=>"<tr>"+symCell(r.s)+"<td>"+fmt(r.price)+"</td><td class="+(r.chg>=0?"up":"dn")+">"+(r.chg>=0?"+":"")+r.chg.toFixed(2)+"%</td>"+rvCell(r.rvol)+"<td><b>"+r.score+"</b></td>"+
  (del?"<td><button class=del onclick=delFav('"+r.s+"')>✕</button></td>":"")+"</tr>").join("")+"</table></div>";
 
-const tblS=(t,arr,mode,note)=>"<div class=card><h3>"+t+"</h3>"+(note?"<div style='margin:-4px 0 8px'>"+note+"</div>":"")+"<table><tr><th>Kode</th><th>Harga</th><th>%</th><th>RVOL</th><th>Skor</th></tr>"+
- arr.map(r=>{let pl=plan(r,mode);return "<tr><td onclick=pick('"+r.s+"')><b>"+r.s+"</b></td><td>"+fmt(r.price)+"</td><td class="+(r.chg>=0?"up":"dn")+">"+(r.chg>=0?"+":"")+r.chg.toFixed(2)+"%</td><td>"+(r.rvol?r.rvol.toFixed(2)+"x":"-")+"</td><td><b>"+r.score+"</b></td></tr>"+
+const tblS=(t,arr,mode,note)=>"<div class=card><h3>"+t+"</h3>"+(note?"<div style='margin:-4px 0 8px'>"+note+"</div>":"")+"<table><tr><th>Kode</th><th>Harga</th><th>%</th>"+rvTh(scrSorts[mode]=="rvol","toggleScrSort('"+mode+"')")+"<th>Skor</th></tr>"+
+ arr.map(r=>{let pl=plan(r,mode);return "<tr>"+symCell(r.s)+"<td>"+fmt(r.price)+"</td><td class="+(r.chg>=0?"up":"dn")+">"+(r.chg>=0?"+":"")+r.chg.toFixed(2)+"%</td>"+rvCell(r.rvol)+"<td><b>"+r.score+"</b></td></tr>"+
  "<tr><td colspan=5 style='background:#0d1420'><small><b>"+pl.tag+"</b> — "+pl.txt+"</small></td></tr>"}).join("")+"</table></div>";
-function delFav(s){favs=favs.filter(x=>x!=s);save("favs",favs);star();renderFav(true)}
-function addFav(){let v=$("favIn").value.trim().toUpperCase();if(v&&!favs.includes(v)){favs.push(v);save("favs",favs);star();renderFav(true)}}
+function togFav(s,e){if(e)e.stopPropagation();favs=favs.includes(s)?favs.filter(x=>x!=s):[...favs,s];save("favs",favs);star();syncStars(s);if($("p2").style.display!="none"&&favRows.length){favRows=favRows.filter(r=>favs.includes(r.s));renderFavTable()}}
+function delFav(s){favs=favs.filter(x=>x!=s);save("favs",favs);star();syncStars(s);favRows=favRows.filter(r=>r.s!=s);renderFavTable()}
+function addFav(){let v=$("favIn").value.trim().toUpperCase();if(v&&!favs.includes(v)){favs.push(v);save("favs",favs);star();syncStars(v);renderFav(true)}}
+function toggleFavSort(){favSort=favSort=="rvol"?"score":"rvol";renderFavTable()}
+function toggleScrSort(mode){scrSorts[mode]=scrSorts[mode]=="rvol"?(mode=="swing"?"val":"score"):"rvol";renderScreener()}
+const favHead=()=>"<div class=card><h3>Watchlist favorit</h3><div class=row><input id=favIn placeholder='Kode, misal RAJA' style='flex:1;text-transform:uppercase'><button onclick=addFav()>+ Tambah</button><button onclick=renderFav(true)>⟳</button></div>"+
+ "<small>Bintang di daftar saham atau di header buat nambah/hapus favorit. Kesimpan di HP ini.</small></div>";
+const rvolNote="<div class=card><small>Kolom <b>Vol vs Kemarin</b> = volume hari ini s.d. jam candle terakhir ÷ volume kemarin s.d. jam yang sama (bukan full day kemarin). <b>Avg 20H belum tersedia.</b> Warna hijau ≥ 2x, abu-abu &lt; 1x. Tap header untuk urutkan terbesar.</small></div>";
+function renderFavTable(){let head=favHead();
+ if(!favRows.length){$("p2").innerHTML=head+"<div class=card><small>Belum ada favorit.</small></div>";return}
+ let list=favSort=="rvol"?[...favRows].sort(byRvol):[...favRows].sort((a,b)=>b.score-a.score);
+ $("p2").innerHTML=head+tbl(favSort=="rvol"?"Favorit, urut Vol vs Kemarin":"Favorit, urut skor",list,true)+rvolNote}
 async function renderFav(fetchIt){
- let head="<div class=card><h3>Watchlist favorit</h3><div class=row><input id=favIn placeholder='Kode, misal RAJA' style='flex:1;text-transform:uppercase'><button onclick=addFav()>+ Tambah</button><button onclick=renderFav(true)>⟳</button></div>"+
- "<small>Bintang di atas buat nambah/hapus saham yang lagi dibuka. Kesimpan di HP ini.</small></div>";
+ let head=favHead();
  if(!fetchIt){$("p2").innerHTML=head;return}
  $("p2").innerHTML=head+"<div class=card>Memuat...</div>";let rows=[];
  for(let s of favs.slice(0,20)){try{rows.push(await rowOf(s))}catch(e){}}
- $("p2").innerHTML=head+(rows.length?tbl("Favorit, urut skor",rows.sort((a,b)=>b.score-a.score),true):"<div class=card><small>Belum ada favorit.</small></div>")}
+ favRows=rows;renderFavTable()}
+function renderScreener(){if(!scrMeta)return;let{jam,bsjpOk,bsjpTxt,dtOk,dtTxt,swOk,swTxt,st}=scrMeta;
+ const sortRows=(mode)=>scrSorts[mode]=="rvol"?[...scrRows].sort(byRvol):mode=="swing"?[...scrRows].sort((a,b)=>b.val-a.val):[...scrRows].sort((a,b)=>b.score-a.score);
+ $("p3").innerHTML="<div class=card><h3>Jam sekarang "+jam+" WIB</h3><small>Data screener delay ±10-15 menit pas jam bursa, pas istirahat datanya berhenti di jam 12.00, dihitung pas tab ini dibuka. Tap ⟳ di header buat muat ulang. Harga final cek di aplikasi sekuritas sebelum eksekusi.</small></div>"
+ +tblS(scrSorts.bsjp=="rvol"?"BSJP urut Vol vs Kemarin":"BSJP beli sore jual pagi",sortRows("bsjp").slice(0,8),"bsjp",st(bsjpOk,bsjpTxt)+"<br><small>Pakai 15.00-15.30, beli sebelum 15.49, jual besok 09.00-09.30. Saring: di atas VWAP, RVOL di atas 1,2x, dekat high hari ini.</small>")
+ +tblS(scrSorts.day=="rvol"?"Day Trade RVOL tertinggi":"Day Trade urut skor",sortRows("day").slice(0,8),"day",st(dtOk,dtTxt)+"<br><small>Pakai 09.15-10.30. Masuk pas pullback ke VWAP/EMA9 atau nembus high, keluar hari itu juga.</small>")
+ +tblS(scrSorts.swing=="rvol"?"Swing urut Vol vs Kemarin":"Swing nilai transaksi terbesar",sortRows("swing").slice(0,8),"swing",st(swOk,swTxt)+"<br><small>Pakai malam setelah tutup. Rencana entry besok dekat POC/support, stop di bawah swing low.</small>")
+ +"<div class=card><small><b>Vol vs Kemarin</b> = volume hari ini sampai jam candle terakhir dibanding kemarin sampai jam yang sama (bukan full day kemarin). <b>Avg 20H belum tersedia.</b> Hijau ≥ 2x, abu-abu &lt; 1x; tap header untuk urutkan terbesar. Skor dari VWAP, EMA9, CVD, RVOL, dan % hari ini. Bukan rekomendasi.</small></div>"}
 async function watch(){$("p3").innerHTML="<div class=card>Memuat screener ±100 saham ramai...</div>";let rows=[];
  let list=[...new Set([...favs,..."BBCA BBRI BMRI BBNI BRIS ARTO BBTN BBYB BANK BNGA NISP PNBN BJBR BJTM TLKM ISAT EXCL MTEL TOWR TBIG ASII UNTR AUTO SMSM GJTL ADRO PTBA ITMG INDY HRUM MEDC AKRA ELSA PGAS RAJA RATU ENRG BUMI DEWA BRMS BNBR ANTM INCO MDKA MBMA NCKL HRTA AMMN BRPT TPIA CUAN PANI DSSA BREN CDIA GOTO BUKA EMTK SCMA MNCN UNVR ICBP INDF MYOR CPIN JPFA KLBF SIDO HMSP GGRM BSDE CTRA SMRA PWON ASRI KIJA DMAS APLN SMGR INTP WIKA PTPP ADHI ACES MAPI ERAA AMRT MIDI MINA WIFI VKTR DOID ESSA AADI ADMR GEMS ABMM SGER HRME FORE RAJA".split(" ")])];
  let idx=0;async function worker(){while(idx<list.length){let s=list[idx++];try{rows.push(await rowOf(s))}catch(e){}}}
@@ -250,11 +274,7 @@ async function watch(){$("p3").innerHTML="<div class=card>Memuat screener ±100 
  let bsjpOk=weekday&&mins>=900&&mins<930, bsjpTxt=!weekday?"Hari libur":mins<900?"Belum waktunya, buka 15.00":mins<930?"WAKTUNYA BSJP, eksekusi sebelum 15.49":mins<950?"Telat nyaring, langsung cek kandidat":"Sudah lewat, buat besok";
  let dtOk=weekday&&mins>=555&&mins<630, dtTxt=!weekday?"Hari libur":mins<540?"Pasar belum buka":mins<555?"Tunggu 09.15, pembukaan masih noise":mins<630?"WAKTUNYA DAY TRADE":mins<950?"Sudah siang, hati-hati masuk baru":"Pasar tutup";
  let swOk=!weekday||mins>=975||mins<540, swTxt=swOk?"WAKTUNYA SWING, data sudah final":"Data belum final, tunggu malam";
- $("p3").innerHTML="<div class=card><h3>Jam sekarang "+jam+" WIB</h3><small>Data screener delay ±10-15 menit pas jam bursa, pas istirahat datanya berhenti di jam 12.00, dihitung pas tab ini dibuka. Tap ⟳ di header buat muat ulang. Harga final cek di aplikasi sekuritas sebelum eksekusi.</small></div>"
- +tblS("BSJP beli sore jual pagi",[...rows].sort((a,b)=>b.score-a.score).slice(0,8),"bsjp",st(bsjpOk,bsjpTxt)+"<br><small>Pakai 15.00-15.30, beli sebelum 15.49, jual besok 09.00-09.30. Saring: di atas VWAP, RVOL di atas 1,2x, dekat high hari ini.</small>")
- +tblS("Day Trade RVOL tertinggi",[...rows].sort((a,b)=>(b.rvol||0)-(a.rvol||0)).slice(0,8),"day",st(dtOk,dtTxt)+"<br><small>Pakai 09.15-10.30. Masuk pas pullback ke VWAP/EMA9 atau nembus high, keluar hari itu juga.</small>")
- +tblS("Swing nilai transaksi terbesar",[...rows].sort((a,b)=>b.val-a.val).slice(0,8),"swing",st(swOk,swTxt)+"<br><small>Pakai malam setelah tutup. Rencana entry besok dekat POC/support, stop di bawah swing low.</small>")
- +"<div class=card><small>RVOL = volume hari ini sampai jam ini dibanding kemarin sampai jam yang sama. Di atas 1,5x artinya lebih ramai dari biasanya. Skor dari VWAP, EMA9, CVD, RVOL, dan % hari ini. Bukan rekomendasi.</small></div>"}
+ scrRows=rows;scrMeta={jam,bsjpOk,bsjpTxt,dtOk,dtTxt,swOk,swTxt,st};renderScreener()}
 function notify(msg){let b=$("banner");b.textContent="🔔 "+msg;b.style.display="block";setTimeout(()=>b.style.display="none",8000);
  if(navigator.vibrate)navigator.vibrate([200,100,200]);
  if(window.Notification&&Notification.permission=="granted")new Notification("OrderFlow",{body:msg});
